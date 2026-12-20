@@ -1,0 +1,6 @@
+{
+  "name": "KhanKeys",
+  "description": "KhanKeys by Elkims wrld999 — Customizable Liquid Glass keyboard with 12 free custom themes, Smart Paste, Workflow tools, and smooth typing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

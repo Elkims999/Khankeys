@@ -1,0 +1,203 @@
+name: Android Release Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Version tag to build and publish (e.g. v1.6.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Signed APK & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine release version
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW_VERSION="${{ inputs.release_version }}"
+          else
+            RAW_VERSION="${GITHUB_REF_NAME}"
+          fi
+          case "$RAW_VERSION" in
+            v*) TAG="$RAW_VERSION" ;;
+            *)  TAG="v$RAW_VERSION" ;;
+          esac
+          CLEAN_VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$CLEAN_VERSION" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Validate release signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$KEYSTORE_BASE64" ] && missing="$missing KEYSTORE_BASE64"
+          [ -z "$STORE_PASSWORD" ] && missing="$missing STORE_PASSWORD"
+          [ -z "$KEY_PASSWORD" ] && missing="$missing KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing required GitHub Actions secret(s):$missing. Add them in Repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" || true
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" || true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
+
+      - name: Decode release keystore to temporary location
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          KEYSTORE_FILE="$RUNNER_TEMP/my-upload-key.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          if [ ! -s "$KEYSTORE_FILE" ]; then
+            echo "::error::Decoded keystore file is empty. Verify KEYSTORE_BASE64 secret."
+            exit 1
+          fi
+          echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+
+      - name: Run unit tests (validation check)
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Build signed release APK
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Verify APK signature, metadata, and package release assets
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          PUB_DATE: ${{ steps.meta.outputs.date }}
+        run: |
+          set -euo pipefail
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -s "$APK_SRC" ]; then
+            echo "::error::Expected release APK not found or empty: $APK_SRC"
+            exit 1
+          fi
+
+          OUT_DIR="dist/${TAG}"
+          mkdir -p "$OUT_DIR"
+
+          APK_NAME="KhanKeys-${TAG}.apk"
+          SRC_ZIP="KhanKeys-${TAG}-Source.zip"
+          FULL_ZIP="KhanKeys-${TAG}-Full-Package.zip"
+
+          cp "$APK_SRC" "${OUT_DIR}/${APK_NAME}"
+
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n1)
+
+          echo "=== APK Metadata ==="
+          "$AAPT2" dump badging "${OUT_DIR}/${APK_NAME}" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|application-label:)"
+
+          echo "=== APK Signature Verification ==="
+          "$APKSIGNER" verify --verbose --print-certs "${OUT_DIR}/${APK_NAME}"
+
+          echo "=== APK File Size ==="
+          ls -lh "${OUT_DIR}/${APK_NAME}"
+
+          # Build clean source archive directly from git tree (excludes build caches, secrets, keystores)
+          git archive --format=zip --prefix="KhanKeys-${TAG}-Source/" -o "${OUT_DIR}/${SRC_ZIP}" HEAD
+
+          # Build release notes excerpt
+          NOTES_FILE="${OUT_DIR}/RELEASE_NOTES.md"
+          if [ -f "RELEASE_NOTES.md" ]; then
+            cp "RELEASE_NOTES.md" "$NOTES_FILE"
+          else
+            cat > "$NOTES_FILE" <<EOF
+          # KhanKeys ${TAG}
+
+          Released on ${PUB_DATE}.
+
+          ## Downloads
+          - \`${APK_NAME}\` — Signed installable Android APK (Android 8.0+)
+          - \`${SRC_ZIP}\` — Complete project source archive
+          - \`${FULL_ZIP}\` — Complete distribution bundle (APK, README, release notes, source archive, checksums)
+          EOF
+          fi
+
+          # Generate SHA-256 checksums for APK and Source ZIP
+          (
+            cd "$OUT_DIR"
+            sha256sum "$APK_NAME" "$SRC_ZIP" > SHA256SUMS.txt
+          )
+
+          # Package full distribution archive
+          STAGE_DIR="${RUNNER_TEMP}/full-pkg-${TAG}"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+          cp "${OUT_DIR}/${APK_NAME}" "$STAGE_DIR/"
+          cp "${OUT_DIR}/${SRC_ZIP}" "$STAGE_DIR/"
+          cp "${OUT_DIR}/SHA256SUMS.txt" "$STAGE_DIR/"
+          cp "$NOTES_FILE" "$STAGE_DIR/"
+          [ -f "README.md" ] && cp "README.md" "$STAGE_DIR/"
+          (
+            cd "$STAGE_DIR"
+            zip -r -9 "${GITHUB_WORKSPACE}/${OUT_DIR}/${FULL_ZIP}" .
+          )
+
+          # Update checksums to include Full Package ZIP
+          (
+            cd "$OUT_DIR"
+            sha256sum "$APK_NAME" "$SRC_ZIP" "$FULL_ZIP" > SHA256SUMS.txt
+          )
+
+          echo "=== Distribution Assets ==="
+          ls -lh "$OUT_DIR"
+          cat "${OUT_DIR}/SHA256SUMS.txt"
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/my-upload-key.jks"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: KhanKeys ${{ steps.meta.outputs.tag }}
+          body_path: dist/${{ steps.meta.outputs.tag }}/RELEASE_NOTES.md
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            dist/${{ steps.meta.outputs.tag }}/KhanKeys-${{ steps.meta.outputs.tag }}.apk
+            dist/${{ steps.meta.outputs.tag }}/KhanKeys-${{ steps.meta.outputs.tag }}-Source.zip
+            dist/${{ steps.meta.outputs.tag }}/KhanKeys-${{ steps.meta.outputs.tag }}-Full-Package.zip
+            dist/${{ steps.meta.outputs.tag }}/SHA256SUMS.txt
