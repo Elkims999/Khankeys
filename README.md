@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <strong>Latest Version:</strong> <code>v1.6.3</code> (versionCode <code>26</code>) &nbsp;•&nbsp;
+  <strong>App Version:</strong> <code>1.6.3</code> (versionCode <code>26</code>) &nbsp;•&nbsp;
   <strong>Android:</strong> 8.0+ (API 26) to Android 16+ &nbsp;•&nbsp;
   <strong>Package:</strong> <code>com.aistudio.ioskeyboard.qxmcu</code>
 </p>
@@ -20,27 +20,22 @@
 
 ## Downloads
 
-> **Setup Note:** After connecting and pushing this project to your GitHub repository, replace `<OWNER>/<REPO>` below with your actual GitHub username and repository name.
-
-| Asset | Direct Link |
+| Link | URL |
 | :--- | :--- |
-| **Latest APK Download** | `https://github.com/<OWNER>/<REPO>/releases/latest/download/KhanKeys-v1.6.3.apk` |
-| **Latest Release Page** | `https://github.com/<OWNER>/<REPO>/releases/latest` |
-| **All Published Releases** | `https://github.com/<OWNER>/<REPO>/releases` |
-| **Source Code ZIP** | `https://github.com/<OWNER>/<REPO>/releases/latest/download/KhanKeys-v1.6.3-Source.zip` |
-| **Complete Package ZIP** | `https://github.com/<OWNER>/<REPO>/releases/latest/download/KhanKeys-v1.6.3-Full-Package.zip` |
-| **SHA-256 Checksums** | `https://github.com/<OWNER>/<REPO>/releases/latest/download/SHA256SUMS.txt` |
+| **Version1.0 Release Page** | https://github.com/Elkims999/Khankeys/releases/tag/Version1.0 |
+| **All Published Releases** | https://github.com/Elkims999/Khankeys/releases |
+| **Direct APK Asset (once workflow publishes)** | `https://github.com/Elkims999/Khankeys/releases/download/Version1.0/Khankeys-Version1.0.apk` |
 
-Each versioned GitHub Release keeps its own permanent assets (`KhanKeys-<tag>.apk`, `KhanKeys-<tag>-Source.zip`, `KhanKeys-<tag>-Full-Package.zip`, and `SHA256SUMS.txt`). Older releases are never deleted or overwritten.
+*(The direct APK download URL becomes active immediately after the **Android Release Build** GitHub Actions workflow finishes uploading `Khankeys-Version1.0.apk` to the existing `Version1.0` release. GitHub's built-in `Source code (zip)` and `Source code (tar.gz)` assets remain untouched.)*
 
 ---
 
 ## Features
 
 - **Liquid Glass UI & Live Blur** — Floating pill navigation dock with real-time scroll-under blur on Android 12+ (smooth frosted fallback on Android 8–11) and an animated Light/Dark Sun ↔ Crescent Moon toggle.
-- **28 Free Custom Themes** — Includes sculpted 3D, dark, minimal, playful, and classic themes with per-key customization, wallpaper support, liquid intensity/blur sliders, a one-tap Reset button, and a **Liquid Glass Keys** OFF toggle.
+- **28 Free Custom Themes** — Sculpted 3D, dark, minimal, playful, and classic themes with per-key customization, wallpaper support, liquid intensity/blur sliders, a Reset button, and a **Liquid Glass Keys** OFF toggle.
 - **Smooth Typing Engine** — Fast touch handling, glide/gesture typing, offline autocorrect & predictions, spacebar cursor trackpad, swipe-to-undo/redo, and swipe-to-delete words.
-- **iOS-Style Sound & Haptics** — Includes *iOS*, *iOS Classic (Tock)*, *iOS 17–18 (Crisp)*, and *iOS 26 (Liquid)* sound packs plus customizable Taptic-style vibration patterns.
+- **iOS-Style Sound & Haptics** — *iOS*, *iOS Classic (Tock)*, *iOS 17–18 (Crisp)*, and *iOS 26 (Liquid)* sound packs plus customizable Taptic-style vibration patterns.
 - **Clipboard Manager with Images** — Paste text, screenshots, and copied images directly from the keyboard drawer.
 - **Emoji Support** — Automatic blank-box (`□`) glyph filtering plus support for importing a local color emoji `.ttf` font file in **Tools**.
 - **Offline Voice Dictation & Translation** — Vosk offline speech recognition and Google ML Kit on-device translation.
@@ -51,102 +46,69 @@ Each versioned GitHub Release keeps its own permanent assets (`KhanKeys-<tag>.ap
 
 ## Installation Instructions
 
-1. Download **`KhanKeys-v1.6.3.apk`** from the **Releases** page above.
-2. Open the downloaded `.apk` file on your Android device (**Android 8.0 Oreo or newer**).
+1. Download **`Khankeys-Version1.0.apk`** from the [Version1.0 Release](https://github.com/Elkims999/Khankeys/releases/tag/Version1.0).
+2. Open the downloaded `.apk` file on your Android phone (**Android 8.0 Oreo or newer**).
 3. If prompted, allow your browser or file manager to **Install unknown apps**.
 4. Tap **Install**, then open **KhanKeys**.
-5. Follow the 2-step setup card on the Home screen:
+5. Complete the 2-step setup card on the Home screen:
    - Tap **Turn on KhanKeys** in Android Input Method settings.
    - Tap **Choose** and select **KhanKeys** as your active keyboard.
 
 ---
 
-## Updating KhanKeys
+## Automated APK Build & Upload to `Version1.0`
 
-1. Download the newer release APK from the **Releases** page.
-2. Install it directly over your existing installation — **do not uninstall first** if you want to keep your themes, settings, learned words, and clipboard items.
-3. All signed releases built with the same upload keystore preserve the app's signing identity so Android updates seamlessly.
+`.github/workflows/android-release.yml` builds the signed release APK from `app/build.gradle.kts`, verifies metadata and V2/V3 signing with `aapt2` and `apksigner`, and attaches **`Khankeys-<tag>.apk`** directly to the existing release (preserving `Source code (zip)` and `Source code (tar.gz)`).
 
-*(Tip: Back up your dictionary and settings inside **Settings → Backup & Restore** before major upgrades.)*
-
----
-
-## Troubleshooting
-
-- **"App not installed" / signature conflict:** You may have an older debug-signed build installed alongside a release-signed build. Back up your settings, uninstall the conflicting build, then install the new release APK.
-- **Keyboard does not appear after installing:** Open **Android Settings → System → Languages & input → On-screen keyboard** and make sure **KhanKeys** is toggled ON.
-- **No blur under the navigation bar:** Real-time GPU blur requires **Android 12 (API 31) or higher**. Android 8–11 devices automatically use a fast translucent frosted glass style.
-- **Emoji boxes (`□`):** KhanKeys automatically filters unsupported glyphs. You can also import a local color emoji `.ttf` file from **Tools**.
-
----
-
-## Building from Source
-
-### Requirements
-- **JDK 17**
-- **Android SDK** (`compileSdk 37`, `minSdk 26`, `targetSdk 37`)
-- **Gradle 9.3.1** (included via `./gradlew`)
-
-### Local Commands
+### 1. Create a Private Release Keystore (one time, on your computer)
 
 ```bash
-# Run unit tests
-./gradlew :app:testDebugUnitTest
-
-# Build debug APK (signed with local debug.keystore)
-./gradlew :app:assembleDebug
-
-# Build signed release APK (requires upload keystore environment variables)
-export KEYSTORE_PATH=/path/to/my-upload-key.jks
-export STORE_PASSWORD=your_store_password
-export KEY_PASSWORD=your_key_password
-./gradlew :app:assembleRelease
-
-# Verify and package release distribution ZIPs
-./scripts/package-release.sh v1.6.3 app/build/outputs/apk/release/app-release.apk
+keytool -genkeypair -v \
+  -keystore my-upload-key.jks \
+  -alias upload \
+  -keyalg RSA -keysize 2048 -validity 10000
 ```
 
----
+Back up `my-upload-key.jks` safely — **never commit it to GitHub**.
 
-## Automated GitHub Releases (GitHub Actions)
+Encode it to base64:
 
-This repository includes `.github/workflows/android-release.yml`. Whenever you push a new version tag (for example `v1.6.4`), GitHub Actions automatically:
+```bash
+# Linux / macOS
+base64 -w 0 my-upload-key.jks
 
-1. Sets up JDK 17, Android SDK, and Gradle.
-2. Runs unit tests.
-3. Decodes your private upload keystore from GitHub Secrets (never committed to git).
-4. Builds and verifies the signed release APK (`aapt2` metadata + `apksigner` signature check).
-5. Packages `KhanKeys-<tag>.apk`, `KhanKeys-<tag>-Source.zip`, `KhanKeys-<tag>-Full-Package.zip`, and `SHA256SUMS.txt`.
-6. Publishes a new, permanent versioned **GitHub Release** without altering older releases.
+# Windows PowerShell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("my-upload-key.jks"))
+```
 
-### Required GitHub Secrets
+### 2. Add GitHub Actions Secrets
 
-Open **Repository Settings → Secrets and variables → Actions** and add:
+Open **https://github.com/Elkims999/Khankeys/settings/secrets/actions** and add:
 
 | Secret Name | Value |
 | :--- | :--- |
-| `KEYSTORE_BASE64` | Base64-encoded contents of your private `.jks` upload keystore (alias `upload`) |
+| `KEYSTORE_BASE64` | Base64 output of `my-upload-key.jks` |
 | `STORE_PASSWORD` | Your keystore password |
 | `KEY_PASSWORD` | Your key password |
 
-To base64-encode an existing keystore locally (never commit the output file):
+### 3. Build & Upload `Khankeys-Version1.0.apk`
+
+1. Open **https://github.com/Elkims999/Khankeys/actions/workflows/android-release.yml**
+2. Click **Run workflow**.
+3. Leave `release_tag` set to **`Version1.0`** and click **Run workflow**.
+
+When the run finishes, `Khankeys-Version1.0.apk` will appear automatically on the existing **Version1.0** release right next to `Source code (zip)` and `Source code (tar.gz)`.
+
+### 4. Future Releases
+
+For future versions, update `versionCode` and `versionName` in `app/build.gradle.kts`, commit and push, then push a tag matching `v*` or `Version*`:
 
 ```bash
-base64 -w 0 my-upload-key.jks
+git tag Version1.1
+git push origin Version1.1
 ```
 
-### Publishing a New Version
-
-1. Update `versionCode` and `versionName` in `app/build.gradle.kts` (and update `RELEASE_NOTES.md`).
-2. Commit and push to your default branch.
-3. Create and push a version tag:
-
-```bash
-git tag v1.6.4
-git push origin v1.6.4
-```
-
-GitHub Actions will build, verify, package, and publish the release automatically.
+GitHub Actions will automatically build, verify, and attach `Khankeys-Version1.1.apk` to the matching release.
 
 ---
 
@@ -157,4 +119,5 @@ GitHub Actions will build, verify, package, and publish the release automaticall
 - **Application ID:** `com.aistudio.ioskeyboard.qxmcu`
 - **Version:** `1.6.3` (`versionCode = 26`)
 - **Min / Target / Compile SDK:** `26` / `37` / `37`
+- **Signing Alias:** `upload` (configured via `KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`)
 - **Creator:** Elkims wrld999

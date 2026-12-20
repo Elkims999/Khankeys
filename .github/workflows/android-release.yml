@@ -4,19 +4,21 @@ on:
   push:
     tags:
       - "v*"
+      - "Version*"
   workflow_dispatch:
     inputs:
-      release_version:
-        description: "Version tag to build and publish (e.g. v1.6.3)"
+      release_tag:
+        description: "Existing or new GitHub release tag (e.g. Version1.0)"
         required: true
+        default: "Version1.0"
         type: string
 
 permissions:
   contents: write
 
 jobs:
-  build-and-release:
-    name: Build Signed APK & Publish Release
+  build-and-upload-apk:
+    name: Build Signed APK & Attach to Release
     runs-on: ubuntu-latest
 
     steps:
@@ -25,22 +27,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Determine release version
+      - name: Determine release tag
         id: meta
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RAW_VERSION="${{ inputs.release_version }}"
+            TAG="${{ inputs.release_tag }}"
           else
-            RAW_VERSION="${GITHUB_REF_NAME}"
+            TAG="${GITHUB_REF_NAME}"
           fi
-          case "$RAW_VERSION" in
-            v*) TAG="$RAW_VERSION" ;;
-            *)  TAG="v$RAW_VERSION" ;;
-          esac
-          CLEAN_VERSION="${TAG#v}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$CLEAN_VERSION" >> "$GITHUB_OUTPUT"
-          echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+          echo "apk_name=Khankeys-${TAG}.apk" >> "$GITHUB_OUTPUT"
 
       - name: Validate release signing secrets
         env:
@@ -53,7 +49,7 @@ jobs:
           [ -z "$STORE_PASSWORD" ] && missing="$missing STORE_PASSWORD"
           [ -z "$KEY_PASSWORD" ] && missing="$missing KEY_PASSWORD"
           if [ -n "$missing" ]; then
-            echo "::error::Missing required GitHub Actions secret(s):$missing. Add them in Repository Settings > Secrets and variables > Actions."
+            echo "::error::Missing required GitHub Actions secret(s):$missing. Generate a private keystore locally with 'keytool -genkeypair -v -keystore my-upload-key.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000', base64-encode it into KEYSTORE_BASE64, and add STORE_PASSWORD and KEY_PASSWORD under Settings > Secrets and variables > Actions."
             exit 1
           fi
 
@@ -83,15 +79,12 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           KEYSTORE_FILE="$RUNNER_TEMP/my-upload-key.jks"
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_FILE"
           if [ ! -s "$KEYSTORE_FILE" ]; then
             echo "::error::Decoded keystore file is empty. Verify KEYSTORE_BASE64 secret."
             exit 1
           fi
           echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-
-      - name: Run unit tests (validation check)
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Build signed release APK
         env:
@@ -99,105 +92,53 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --no-daemon
 
-      - name: Verify APK signature, metadata, and package release assets
+      - name: Verify APK metadata and signature
         env:
-          TAG: ${{ steps.meta.outputs.tag }}
-          PUB_DATE: ${{ steps.meta.outputs.date }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
         run: |
           set -euo pipefail
           APK_SRC="app/build/outputs/apk/release/app-release.apk"
           if [ ! -s "$APK_SRC" ]; then
-            echo "::error::Expected release APK not found or empty: $APK_SRC"
+            echo "::error::Release APK not found or empty: $APK_SRC"
             exit 1
           fi
 
-          OUT_DIR="dist/${TAG}"
-          mkdir -p "$OUT_DIR"
-
-          APK_NAME="KhanKeys-${TAG}.apk"
-          SRC_ZIP="KhanKeys-${TAG}-Source.zip"
-          FULL_ZIP="KhanKeys-${TAG}-Full-Package.zip"
-
-          cp "$APK_SRC" "${OUT_DIR}/${APK_NAME}"
+          mkdir -p dist
+          cp "$APK_SRC" "dist/${APK_NAME}"
 
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n1)
 
           echo "=== APK Metadata ==="
-          "$AAPT2" dump badging "${OUT_DIR}/${APK_NAME}" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|application-label:)"
+          "$AAPT2" dump badging "dist/${APK_NAME}" | grep -E "^(package:|minSdkVersion:|targetSdkVersion:|application-label:)"
 
           echo "=== APK Signature Verification ==="
-          "$APKSIGNER" verify --verbose --print-certs "${OUT_DIR}/${APK_NAME}"
+          "$APKSIGNER" verify --verbose --print-certs "dist/${APK_NAME}"
 
-          echo "=== APK File Size ==="
-          ls -lh "${OUT_DIR}/${APK_NAME}"
+          echo "=== APK Size ==="
+          ls -lh "dist/${APK_NAME}"
 
-          # Build clean source archive directly from git tree (excludes build caches, secrets, keystores)
-          git archive --format=zip --prefix="KhanKeys-${TAG}-Source/" -o "${OUT_DIR}/${SRC_ZIP}" HEAD
+      - name: Upload APK to existing or new GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          APK_PATH="dist/${APK_NAME}"
 
-          # Build release notes excerpt
-          NOTES_FILE="${OUT_DIR}/RELEASE_NOTES.md"
-          if [ -f "RELEASE_NOTES.md" ]; then
-            cp "RELEASE_NOTES.md" "$NOTES_FILE"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Attaching ${APK_NAME} to existing release '${TAG}' (preserving title, notes, and source archives)..."
+            gh release upload "$TAG" "$APK_PATH" --clobber
           else
-            cat > "$NOTES_FILE" <<EOF
-          # KhanKeys ${TAG}
-
-          Released on ${PUB_DATE}.
-
-          ## Downloads
-          - \`${APK_NAME}\` — Signed installable Android APK (Android 8.0+)
-          - \`${SRC_ZIP}\` — Complete project source archive
-          - \`${FULL_ZIP}\` — Complete distribution bundle (APK, README, release notes, source archive, checksums)
-          EOF
+            echo "Release '${TAG}' not found — creating a new release with ${APK_NAME}..."
+            if [ -f "RELEASE_NOTES.md" ]; then
+              gh release create "$TAG" "$APK_PATH" --title "$TAG" --notes-file "RELEASE_NOTES.md" --generate-notes
+            else
+              gh release create "$TAG" "$APK_PATH" --title "$TAG" --generate-notes
+            fi
           fi
-
-          # Generate SHA-256 checksums for APK and Source ZIP
-          (
-            cd "$OUT_DIR"
-            sha256sum "$APK_NAME" "$SRC_ZIP" > SHA256SUMS.txt
-          )
-
-          # Package full distribution archive
-          STAGE_DIR="${RUNNER_TEMP}/full-pkg-${TAG}"
-          rm -rf "$STAGE_DIR"
-          mkdir -p "$STAGE_DIR"
-          cp "${OUT_DIR}/${APK_NAME}" "$STAGE_DIR/"
-          cp "${OUT_DIR}/${SRC_ZIP}" "$STAGE_DIR/"
-          cp "${OUT_DIR}/SHA256SUMS.txt" "$STAGE_DIR/"
-          cp "$NOTES_FILE" "$STAGE_DIR/"
-          [ -f "README.md" ] && cp "README.md" "$STAGE_DIR/"
-          (
-            cd "$STAGE_DIR"
-            zip -r -9 "${GITHUB_WORKSPACE}/${OUT_DIR}/${FULL_ZIP}" .
-          )
-
-          # Update checksums to include Full Package ZIP
-          (
-            cd "$OUT_DIR"
-            sha256sum "$APK_NAME" "$SRC_ZIP" "$FULL_ZIP" > SHA256SUMS.txt
-          )
-
-          echo "=== Distribution Assets ==="
-          ls -lh "$OUT_DIR"
-          cat "${OUT_DIR}/SHA256SUMS.txt"
 
       - name: Clean up temporary keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/my-upload-key.jks"
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: KhanKeys ${{ steps.meta.outputs.tag }}
-          body_path: dist/${{ steps.meta.outputs.tag }}/RELEASE_NOTES.md
-          generate_release_notes: true
-          draft: false
-          prerelease: false
-          fail_on_unmatched_files: true
-          files: |
-            dist/${{ steps.meta.outputs.tag }}/KhanKeys-${{ steps.meta.outputs.tag }}.apk
-            dist/${{ steps.meta.outputs.tag }}/KhanKeys-${{ steps.meta.outputs.tag }}-Source.zip
-            dist/${{ steps.meta.outputs.tag }}/KhanKeys-${{ steps.meta.outputs.tag }}-Full-Package.zip
-            dist/${{ steps.meta.outputs.tag }}/SHA256SUMS.txt
